@@ -58,6 +58,11 @@ and `sandbox:write`; they never confer `sandbox:admin`.
 
 ## Connection confirmation
 
+Sign in to `/oauth/account` on the authorization server to see the sandboxes
+you can connect to. Add the selected sandbox's MCP URL in your assistant.
+The consent screen shows that sandbox's name and address before authorizing
+the client.
+
 Tell the user what finished and where to go next. Use **Authorization complete**
 when the browser has confirmed consent. Show **Connected to [sandbox name]** once
 the assistant has called `sandbox_connection` and received the name from the

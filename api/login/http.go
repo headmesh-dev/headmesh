@@ -28,9 +28,16 @@ type Accounts interface {
 }
 
 type Handler struct {
-	PublicURL string
-	Store     Accounts
-	Providers []Provider
+	PublicURL     string
+	Store         Accounts
+	Providers     []Provider
+	SandboxGrants func(context.Context, string) ([]SandboxGrant, error)
+}
+
+// SandboxGrant is the connection information already granted to an account.
+type SandboxGrant struct {
+	Name, Resource string
+	Scopes         []string
 }
 
 // HTTP routes are registered before the future OAuth authorization server. This
@@ -191,7 +198,16 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 			providers = append(providers, p.Name())
 		}
 	}
-	h.render(w, http.StatusOK, pageData{User: &user, Providers: providers, Connected: linked, Next: "/oauth/account"})
+	data := pageData{User: &user, Providers: providers, Connected: linked, Next: "/oauth/account"}
+	if h.SandboxGrants != nil {
+		data.ShowSandboxes = true
+		data.Sandboxes, err = h.SandboxGrants(r.Context(), user.ID)
+		if err != nil {
+			http.Error(w, "Unable to load your sandbox access", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	h.render(w, http.StatusOK, data)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -214,10 +230,12 @@ func (h *Handler) cimd(w http.ResponseWriter, _ *http.Request) {
 }
 
 type pageData struct {
-	User      *User
-	Providers []string
-	Connected []string
-	Next      string
+	User          *User
+	Providers     []string
+	Connected     []string
+	Next          string
+	ShowSandboxes bool
+	Sandboxes     []SandboxGrant
 }
 
 var page = template.Must(template.New("login").Funcs(template.FuncMap{"label": func(provider string) string {
@@ -225,9 +243,15 @@ var page = template.Must(template.New("login").Funcs(template.FuncMap{"label": f
 		return "GitHub"
 	}
 	return "Hugging Face"
-}}).Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/svg+xml" href="https://headmesh.dev/favicon.svg"><title>Headmesh · Sign in</title>
-<style>body{margin:0;background:#101318;color:#edf0f5;font:16px/1.6 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:30rem;padding:2.5rem}h1{letter-spacing:-.04em}p{color:#bac2cf}button{width:100%;padding:.9rem 1.2rem;border:1px solid #495264;background:#202733;color:inherit;border-radius:.6rem;font:inherit;cursor:pointer}button:hover{background:#303c4e}button:focus-visible,a:focus-visible{outline:3px solid #9ab6ff;outline-offset:3px}form{margin:1rem 0}a{color:#bbceff}.brand{font-weight:650;color:inherit;text-decoration:none}.small{font-size:.875rem}</style>
-<main><a class="brand" href="https://headmesh.dev">Headmesh</a>{{if .User}}<h1>You’re signed in</h1><p>{{.User.Name}}<br>{{.User.Email}}</p>{{if .Connected}}<h2>Connected accounts</h2>{{range .Connected}}<p>{{label .}} · Connected</p>{{end}}{{end}}<p>Sandbox access is granted separately. Sign-in alone does not grant access to a machine.</p>{{range .Providers}}<form method="post" action="/oauth/login/{{.}}"><input type="hidden" name="intent" value="link"><input type="hidden" name="next" value="{{$.Next}}"><button>Link {{label .}} to this account</button></form>{{end}}<form method="post" action="/oauth/logout"><button>Sign out</button></form>{{else}}<h1>Sign in to Headmesh</h1><p>Use your account to continue. You’ll review access before connecting an app to a sandbox.</p>{{range .Providers}}<form method="post" action="/oauth/login/{{.}}"><input type="hidden" name="next" value="{{$.Next}}"><button>Continue with {{label .}}</button></form>{{else}}<p>Sign-in providers haven’t been configured yet.</p>{{end}}{{end}}<p class="small"><a href="https://headmesh.dev/privacy">Privacy</a> · <a href="https://headmesh.dev/terms">Terms</a></p></main></html>`))
+}}).Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/svg+xml" href="https://headmesh.dev/favicon.svg"><title>Headmesh · {{if .User}}Your account{{else}}Sign in{{end}}</title>
+<style>body{margin:0;background:#101318;color:#edf0f5;font:16px/1.6 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:30rem;padding:2.5rem}h1{letter-spacing:-.04em}p{color:#bac2cf}button{width:100%;padding:.9rem 1.2rem;border:1px solid #495264;background:#202733;color:inherit;border-radius:.6rem;font:inherit;cursor:pointer}button:hover{background:#303c4e}button:focus-visible,a:focus-visible{outline:3px solid #9ab6ff;outline-offset:3px}form{margin:1rem 0}a{color:#bbceff}.brand{font-weight:650;color:inherit;text-decoration:none}.small{font-size:.875rem}.sandbox-url{overflow-wrap:anywhere}</style>
+<main><a class="brand" href="https://headmesh.dev">Headmesh</a>{{if .User}}<h1>You’re signed in</h1><p>{{.User.Name}}<br>{{.User.Email}}</p>{{if .Connected}}<h2>Connected accounts</h2>{{range .Connected}}<p>{{label .}} · Connected</p>{{end}}{{end}}{{if .ShowSandboxes}}
+<h2>Your sandboxes</h2>
+{{if .Sandboxes}}
+<p>Choose a sandbox and add its MCP URL in your assistant’s connector settings. After approving access, ask the assistant to verify its connection.</p>
+<ul>{{range .Sandboxes}}<li><strong>{{.Name}}</strong><br><code class="sandbox-url">{{.Resource}}</code><br><span class="small">{{range .Scopes}}<code>{{.}}</code> {{end}}</span></li>{{end}}</ul>
+{{else}}<p>Your account has no sandbox grants. A sandbox operator can grant access.</p>{{end}}
+{{end}}{{range .Providers}}<form method="post" action="/oauth/login/{{.}}"><input type="hidden" name="intent" value="link"><input type="hidden" name="next" value="{{$.Next}}"><button>Link {{label .}} to this account</button></form>{{end}}<form method="post" action="/oauth/logout"><button>Sign out</button></form>{{else}}<h1>Sign in to Headmesh</h1><p>Use your account to continue. You’ll review access before connecting an app to a sandbox.</p>{{range .Providers}}<form method="post" action="/oauth/login/{{.}}"><input type="hidden" name="next" value="{{$.Next}}"><button>Continue with {{label .}}</button></form>{{else}}<p>Sign-in providers haven’t been configured yet.</p>{{end}}{{end}}<p class="small"><a href="https://headmesh.dev/privacy">Privacy</a> · <a href="https://headmesh.dev/terms">Terms</a></p></main></html>`))
 
 func (h *Handler) render(w http.ResponseWriter, status int, data pageData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

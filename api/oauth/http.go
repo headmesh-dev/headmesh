@@ -253,6 +253,7 @@ func (h *Handler) consent(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.Form.Get("request")
 	var auth AuthRequest
+	var sandbox login.SandboxGrant
 	var csrf string
 	denied := false
 	err = h.Storage.userTx(r.Context(), user.ID, func(tx pgx.Tx) error {
@@ -263,8 +264,9 @@ func (h *Handler) consent(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(data, &auth); err != nil || auth.Done() {
 			return errors.New("authorization already completed")
 		}
-		grants, err := grantScopes(r.Context(), tx, user.ID, auth.Resource)
-		if err != nil || !resourceScopeSubset(auth.GetScopes(), grants) {
+		var err error
+		sandbox, err = browserSandboxGrant(r.Context(), tx, user.ID, auth.Resource)
+		if err != nil || !resourceScopeSubset(auth.GetScopes(), sandbox.Scopes) {
 			return errors.New("no sandbox grant for requested scopes")
 		}
 		if r.Method == http.MethodPost {
@@ -329,15 +331,18 @@ func (h *Handler) consent(w http.ResponseWriter, r *http.Request) {
 	// external form destinations or weakening script-src.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://headmesh.dev; form-action 'self' "+redirect.Scheme+"://"+redirect.Host+"; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = consentPage.Execute(w, consentData{Request: id, CSRF: csrf, Client: client.Name, Redirect: redirect.Scheme + "://" + redirect.Host, Resource: auth.Resource, Email: user.Email, Scopes: auth.GetScopes()})
+	_ = consentPage.Execute(w, consentData{
+		Request: id, CSRF: csrf, Client: client.Name, Redirect: redirect.Scheme + "://" + redirect.Host,
+		Sandbox: sandbox.Name, Resource: auth.Resource, Email: user.Email, Scopes: auth.GetScopes(),
+	})
 }
 
 type consentData struct {
-	Request, CSRF, Client, Redirect, Resource, Email string
-	Scopes                                           []string
+	Request, CSRF, Client, Redirect, Sandbox, Resource, Email string
+	Scopes                                                    []string
 }
 
-var consentPage = template.Must(template.New("consent").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="https://headmesh.dev/favicon.svg"><title>Headmesh · Review access</title><style>body{margin:0;background:#101318;color:#edf0f5;font:16px/1.6 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:34rem;padding:2rem;overflow-wrap:anywhere}p{color:#bac2cf}button{padding:.8rem 1rem;border:1px solid #495264;background:#202733;color:inherit;border-radius:.6rem;font:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #9ab6ff;outline-offset:3px}a{color:#bbceff}</style><main><a href="https://headmesh.dev">Headmesh</a><h1>Connect {{.Client}}?</h1><p>Signed in as {{.Email}}</p><p>This app will receive access to <strong>{{.Resource}}</strong>. Its return address is {{.Redirect}}.</p><ul>{{range .Scopes}}<li>{{.}}</li>{{end}}</ul><form method="post" action="/oauth/consent"><input type="hidden" name="request" value="{{.Request}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="decision" value="allow">Allow access</button> <button name="decision" value="deny">Cancel</button></form><p><a href="/oauth/account">Your account</a></p></main></html>`))
+var consentPage = template.Must(template.New("consent").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="https://headmesh.dev/favicon.svg"><title>Headmesh · Review access</title><style>body{margin:0;background:#101318;color:#edf0f5;font:16px/1.6 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:34rem;padding:2rem;overflow-wrap:anywhere}p{color:#bac2cf}button{padding:.8rem 1rem;border:1px solid #495264;background:#202733;color:inherit;border-radius:.6rem;font:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #9ab6ff;outline-offset:3px}a{color:#bbceff}</style><main><a href="https://headmesh.dev">Headmesh</a><h1>Connect {{.Client}}?</h1><p>Signed in as {{.Email}}</p><p>This app will receive access to <strong>{{.Sandbox}}</strong> ({{.Resource}}). Its return address is {{.Redirect}}.</p><ul>{{range .Scopes}}<li>{{.}}</li>{{end}}</ul><form method="post" action="/oauth/consent"><input type="hidden" name="request" value="{{.Request}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="decision" value="allow">Allow access</button> <button name="decision" value="deny">Cancel</button></form><p><a href="/oauth/account">Your account</a></p></main></html>`))
 
 func (h *Handler) tokenStatus(w http.ResponseWriter, r *http.Request) {
 	// The caller may only inspect the bearer credential it already possesses.

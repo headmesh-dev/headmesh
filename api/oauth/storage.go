@@ -17,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
+
+	"github.com/headmesh-dev/headmesh/api/login"
 )
 
 type requestKey struct{}
@@ -68,13 +70,37 @@ func (s *Storage) userTx(ctx context.Context, user string, fn func(pgx.Tx) error
 }
 
 func grantScopes(ctx context.Context, tx pgx.Tx, user, resource string) ([]string, error) {
-	var scopes []string
-	err := tx.QueryRow(ctx, `SELECT g.scopes FROM oauth_resource_grants g JOIN users u ON u.id=g.user_id
-		WHERE g.user_id=$1::uuid AND g.resource=$2 AND g.revoked_at IS NULL AND u.disabled_at IS NULL`, user, resource).Scan(&scopes)
+	grant, err := browserSandboxGrant(ctx, tx, user, resource)
 	if err != nil {
 		return nil, oidc.ErrAccessDenied().WithDescription("No access grant for this sandbox")
 	}
-	return scopes, nil
+	return grant.Scopes, nil
+}
+
+const activeSandboxGrants = `SELECT r.name, g.resource, g.scopes
+	FROM oauth_resource_grants g JOIN oauth_resources r ON r.resource=g.resource
+	JOIN users u ON u.id=g.user_id
+	WHERE g.user_id=$1::uuid AND g.revoked_at IS NULL AND u.disabled_at IS NULL`
+
+func browserSandboxGrant(ctx context.Context, tx pgx.Tx, user, resource string) (login.SandboxGrant, error) {
+	var grant login.SandboxGrant
+	err := tx.QueryRow(ctx, activeSandboxGrants+` AND g.resource=$2`, user, resource).
+		Scan(&grant.Name, &grant.Resource, &grant.Scopes)
+	return grant, err
+}
+
+// BrowserSandboxGrants lists active grants within the authenticated user's RLS scope.
+func (s *Storage) BrowserSandboxGrants(ctx context.Context, user string) ([]login.SandboxGrant, error) {
+	var grants []login.SandboxGrant
+	err := s.userTx(ctx, user, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, activeSandboxGrants+` ORDER BY r.name, g.resource`, user)
+		if err != nil {
+			return err
+		}
+		grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[login.SandboxGrant])
+		return err
+	})
+	return grants, err
 }
 
 func (s *Storage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, _ string) (op.AuthRequest, error) {

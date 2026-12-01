@@ -149,6 +149,9 @@ func (s *testSystem) authorization(t *testing.T, scopes string) (string, string,
 	if w.Code != http.StatusOK {
 		t.Fatalf("consent %d: %s", w.Code, w.Body.String())
 	}
+	if !strings.Contains(w.Body.String(), "<strong>Test sandbox</strong>") || !strings.Contains(w.Body.String(), testResource) {
+		t.Fatal("consent omitted the name or address of the authorized sandbox")
+	}
 	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "form-action 'self' https://chatgpt.com;") {
 		t.Fatal("consent CSP would block the registered callback after a form redirect")
 	}
@@ -206,6 +209,54 @@ func (s *testSystem) status(token string) int {
 
 func TestMCPAuthorization(t *testing.T) {
 	s := setup(t)
+	t.Run("account shows only the requesting user's active sandbox grants", func(t *testing.T) {
+		ctx := t.Context()
+		accounts := &login.Store{Pool: s.pool}
+		other, otherSession, err := accounts.Complete(ctx, login.Identity{
+			Provider: "github", Subject: "directory-user", Email: "directory@example.test", Verified: true,
+		}, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, grant := range []struct {
+			user, resource, name string
+			revoked              bool
+		}{
+			{other.ID, "https://other.headmesh.test/mcp", "Other private sandbox", false},
+			{s.user.ID, "https://revoked.headmesh.test/mcp", "Revoked private sandbox", true},
+		} {
+			if _, err := s.owner.Exec(ctx, `INSERT INTO oauth_resources VALUES($1,$2)`, grant.resource, grant.name); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				ctx := context.Background()
+				if _, err := s.owner.Exec(ctx, `DELETE FROM oauth_resource_grants WHERE resource=$1`, grant.resource); err != nil {
+					t.Error(err)
+				}
+				if _, err := s.owner.Exec(ctx, `DELETE FROM oauth_resources WHERE resource=$1`, grant.resource); err != nil {
+					t.Error(err)
+				}
+			})
+			if _, err := s.owner.Exec(ctx, `INSERT INTO oauth_resource_grants(user_id,resource,scopes,revoked_at)
+				VALUES($1::uuid,$2,ARRAY['sandbox:read'],CASE WHEN $3::boolean THEN now() END)`, grant.user, grant.resource, grant.revoked); err != nil {
+				t.Fatal(err)
+			}
+		}
+		account := (&login.Handler{PublicURL: testIssuer, Store: accounts, SandboxGrants: s.h.Storage.BrowserSandboxGrants}).HTTP()
+		for _, tc := range []struct{ session, shown, hidden string }{
+			{s.session, testResource, "Other private sandbox"},
+			{otherSession, "Other private sandbox", testResource},
+		} {
+			r := httptest.NewRequest(http.MethodGet, testIssuer+"/oauth/account", nil)
+			r.AddCookie(&http.Cookie{Name: login.SessionCookie, Value: tc.session})
+			w := httptest.NewRecorder()
+			account.ServeHTTP(w, r)
+			body := w.Body.String()
+			if w.Code != 200 || !strings.Contains(body, tc.shown) || strings.Contains(body, tc.hidden) || strings.Contains(body, "Revoked private sandbox") {
+				t.Fatalf("account did not isolate sandbox grants: %d %s", w.Code, body)
+			}
+		}
+	})
 	t.Run("new sign-in has no machine grant", func(t *testing.T) {
 		_, otherSession, err := (&login.Store{Pool: s.pool}).Complete(context.Background(), login.Identity{Provider: "huggingface", Subject: "another-user", Email: "other@example.test", Verified: true}, "", "")
 		if err != nil {

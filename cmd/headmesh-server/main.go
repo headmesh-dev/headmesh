@@ -161,10 +161,7 @@ func serve(ctx context.Context, logger *slog.Logger, args []string) error {
 		return err
 	}
 	accounts := &login.Store{Pool: pool}
-	loginHandler := (&login.Handler{PublicURL: cfg.PublicURL, Store: accounts, Providers: providers}).HTTP()
-	for _, path := range []string{"/oauth/login", "/oauth/login/*", "/oauth/callback/*", "/oauth/account", "/oauth/logout", "/.well-known/oauth-cimd"} {
-		router.Handle(path, loginHandler)
-	}
+	loginServer := &login.Handler{PublicURL: cfg.PublicURL, Store: accounts, Providers: providers}
 	if cfg.OAuthEnabled {
 		signingSeed, err := oauthKey(cfg.OAuthSigningKey)
 		if err != nil {
@@ -181,6 +178,7 @@ func serve(ctx context.Context, logger *slog.Logger, args []string) error {
 		if err != nil {
 			return err
 		}
+		loginServer.SandboxGrants = storage.BrowserSandboxGrants
 		authorization, err := oauth.NewHandler(storage, accounts, cryptoKey)
 		if err != nil {
 			return err
@@ -189,6 +187,10 @@ func serve(ctx context.Context, logger *slog.Logger, args []string) error {
 		for _, path := range []string{"/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/oauth/authorize", "/oauth/authorize/*", "/oauth/token", "/oauth/revoke", "/oauth/register", "/oauth/consent", "/oauth/jwks", "/oauth/userinfo", "/oauth/token-status"} {
 			router.Handle(path, handler)
 		}
+	}
+	loginHandler := loginServer.HTTP()
+	for _, path := range []string{"/oauth/login", "/oauth/login/*", "/oauth/callback/*", "/oauth/account", "/oauth/logout", "/.well-known/oauth-cimd"} {
+		router.Handle(path, loginHandler)
 	}
 	router.Get("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://headmesh.dev/favicon.ico", http.StatusTemporaryRedirect)
