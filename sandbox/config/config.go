@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,11 +127,12 @@ type Modes struct {
 
 // RegularMode is the default, restricted profile.
 type RegularMode struct {
-	Hostname string   `koanf:"hostname"`
-	Tags     []string `koanf:"tags"`
-	Reach    []string `koanf:"reach"`
-	RW       []string `koanf:"rw"`
-	RO       []string `koanf:"ro"`
+	Hostname      string            `koanf:"hostname"`
+	Tags          []string          `koanf:"tags"`
+	Reach         []string          `koanf:"reach"`
+	ServiceHealth map[string]string `koanf:"service_health"`
+	RW            []string          `koanf:"rw"`
+	RO            []string          `koanf:"ro"`
 }
 
 // YOLOMode is the opt-in, wide profile.
@@ -374,6 +377,11 @@ func (c *Config) Validate() error {
 			add("reach %q: bad port", r)
 		}
 	}
+	for name, raw := range c.Mode.Regular.ServiceHealth {
+		if !validServiceHealthURL(raw) {
+			add("mode.regular.service_health.%s needs an HTTP(S) URL with a literal tailnet IP, explicit path, and no credentials, query, or fragment", name)
+		}
+	}
 	writable := c.WritableRoots(ModeRegular)
 	for repo, dir := range c.Repos {
 		if !anyWithin(writable, dir) {
@@ -397,6 +405,28 @@ func (c *Config) Validate() error {
 		add("entrypoints.openai_tunnel.enabled needs tunnel_id")
 	}
 	return errors.Join(errs...)
+}
+
+var tailnetIPv4 = netip.MustParsePrefix("100.64.0.0/10")
+var tailnetIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
+// IsTailnetAddress checks the default Tailscale address ranges.
+func IsTailnetAddress(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	return err == nil && ip.Zone() == "" && (tailnetIPv4.Contains(ip) || tailnetIPv6.Contains(ip))
+}
+
+func validServiceHealthURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !IsTailnetAddress(u.Hostname()) ||
+		u.User != nil || u.Path == "" || strings.ContainsAny(raw, "?#") || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if u.Port() != "" {
+		port, err := strconv.Atoi(u.Port())
+		return err == nil && port > 0 && port <= 65535
+	}
+	return true
 }
 
 func (c *Config) allPaths() []string {

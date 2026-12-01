@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +25,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/headmesh-dev/headmesh/sandbox/config"
 	"github.com/headmesh-dev/headmesh/sandbox/internal/sockclient"
 )
 
@@ -241,11 +241,7 @@ func TailnetAddress(getent string) bool {
 	if len(f) == 0 {
 		return false
 	}
-	ip, err := netip.ParseAddr(f[0])
-	if err != nil {
-		return false
-	}
-	return netip.MustParsePrefix("100.64.0.0/10").Contains(ip) || netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(ip)
+	return config.IsTailnetAddress(f[0])
 }
 
 func errText(err error) string {

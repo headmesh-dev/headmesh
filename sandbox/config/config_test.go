@@ -66,6 +66,37 @@ func TestSchemaRejects(t *testing.T) {
 	}
 }
 
+func TestPrivateServiceHealthRoutesUseFixedTailnetAddresses(t *testing.T) {
+	for _, tc := range []struct {
+		url  string
+		want bool
+	}{
+		{"http://100.64.10.10:8080/readyz", true},
+		{"https://[fd7a:115c:a1e0::10]/readyz", true},
+		{"http://mesh.example/readyz", false},
+		{"http://127.0.0.1/readyz", false},
+		{"http://169.254.169.254/readyz", false},
+		{"http://100.64.10.10:0/readyz", false},
+		{"http://100.64.10.10:65536/readyz", false},
+		{"http://100.64.10.10:/readyz", false},
+		{"https://user:password@100.64.10.10/readyz", false},
+		{"https://100.64.10.10/readyz?token=fake", false},
+		{"https://100.64.10.10/readyz#", false},
+		{"https://100.64.10.10", false},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			const table = "[mode.regular.service_health]"
+			cfg, err := Parse(mutate(t, table, table+"\nworker = \""+tc.url+"\""))
+			if tc.want && (err != nil || cfg.Mode.Regular.ServiceHealth["worker"] != tc.url) {
+				t.Fatalf("configured URL was not loaded: %v", err)
+			}
+			if !tc.want && err == nil {
+				t.Fatal("invalid health route was accepted")
+			}
+		})
+	}
+}
+
 func TestSemanticRejects(t *testing.T) {
 	cases := map[string]struct {
 		data []byte

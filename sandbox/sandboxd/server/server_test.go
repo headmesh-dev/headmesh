@@ -44,6 +44,11 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureWithMode(t, config.ModeRegular, "")
+}
+
+func newFixtureWithMode(t *testing.T, mode config.Mode, serviceHealth string) *fixture {
+	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
 	}
@@ -63,6 +68,8 @@ func newFixture(t *testing.T) *fixture {
 "headmesh-dev/headmesh" = "/mnt/storage/projects/headmesh"`, `"acme/demo" = "`+project+`"`)
 	src = strings.ReplaceAll(src, `project = "/mnt/storage/projects/xcelsior"`, `project = "`+project+`"`)
 	src = strings.ReplaceAll(src, `rate_per_minute = 600`, `rate_per_minute = 1000`)
+	const serviceHealthTable = "[mode.regular.service_health]"
+	src = strings.Replace(src, serviceHealthTable, serviceHealthTable+"\n"+serviceHealth, 1)
 	cfg, err := config.Parse([]byte(src))
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +86,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { _ = tc.KillServer(context.Background()) })
 	logs := filepath.Join(root, "logs")
 	srv, err := New(Options{
-		Config: cfg, Version: "test", Home: home,
+		Config: cfg, Mode: mode, Version: "test", Home: home,
 		SessionsDir: filepath.Join(root, "sessions"), ArtifactsDir: filepath.Join(root, "artifacts"), LogsDir: logs,
 		RunDir: filepath.Join(root, "run"), TokensPath: tokens, Tmux: tc,
 		Boot:      func() (bootid.Identity, error) { return bootid.Identity{BootID: "b", Key: "b/1"}, nil },

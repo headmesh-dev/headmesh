@@ -109,22 +109,23 @@ type Server struct {
 	cfg       *config.Config
 	startedAt time.Time
 
-	sessions  *sessions.Manager
-	procs     *procs.Manager
-	exec      *execx.Runner
-	fs        *fsx.FS
-	git       *gitx.Git
-	artifacts *artifacts.Store
-	agents    *agents.Registry
-	net       *netcheck.Checker
-	tokens    *authn.Store
-	rs        authn.ResourceServer
-	audit     *audit.Log
-	limiter   *limits.Limiter
-	redactor  *redact.Redactor
-	status    *status.Collector
-	guide     guidelines.Data
-	guideText string
+	sessions            *sessions.Manager
+	procs               *procs.Manager
+	exec                *execx.Runner
+	fs                  *fsx.FS
+	git                 *gitx.Git
+	artifacts           *artifacts.Store
+	agents              *agents.Registry
+	net                 *netcheck.Checker
+	tokens              *authn.Store
+	rs                  authn.ResourceServer
+	audit               *audit.Log
+	limiter             *limits.Limiter
+	redactor            *redact.Redactor
+	status              *status.Collector
+	guide               guidelines.Data
+	guideText           string
+	serviceHealthClient *http.Client
 
 	mcp   *mcp.Server
 	tools map[string]*restTool
@@ -237,12 +238,20 @@ func New(o Options) (*Server, error) {
 		SchemaCache:  mcp.NewSchemaCache(),
 	})
 	s.registerTools()
+	if o.Mode == config.ModeRegular && len(cfg.Mode.Regular.ServiceHealth) > 0 {
+		s.registerServiceHealthTool()
+	}
 	s.registerResources()
 	return s, nil
 }
 
 // Close releases the audit log.
-func (s *Server) Close() error { return s.audit.Close() }
+func (s *Server) Close() error {
+	if s.serviceHealthClient != nil {
+		s.serviceHealthClient.CloseIdleConnections()
+	}
+	return s.audit.Close()
+}
 
 // MCP exposes the MCP server (tests use in-memory transports).
 func (s *Server) MCP() *mcp.Server { return s.mcp }

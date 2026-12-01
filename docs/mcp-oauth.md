@@ -72,6 +72,18 @@ For a verified connection with read access, the confirmation can say:
 Choose a first action that fits the permissions granted. Put any optional survey
 below the confirmation so the user can return to the assistant immediately.
 
+### Approved private service status
+
+In a Regular sandbox, an operator can publish a service's health route by adding
+an entry to `[mode.regular.service_health]` in `sandbox.toml`. Use a short name
+and a fixed HTTP(S) URL with a literal tailnet IP and an explicit path. Grant
+network reachability to that service in the mesh policy before enabling it.
+
+An assistant with `sandbox:read` can call `private_service_status` with no
+arguments to list the names, or pass `service` to check one. The tool returns
+readiness and HTTP status. Requests have a five-second limit and follow zero
+redirects. Each call is recorded through the sandbox's existing tool audit log.
+
 ## Token lifecycle
 
 Access JWTs use Ed25519, last 15 minutes, and are bound to exactly one sandbox

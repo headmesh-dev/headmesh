@@ -79,6 +79,10 @@ reach = ["tower-server:11434"]
 rw = []
 ro = []
 
+# Optional health routes approved for connected clients with sandbox:read.
+# Map a display name to a fixed HTTP(S) path on a literal tailnet IP.
+[mode.regular.service_health]
+
 [mode.yolo]
 hostname = "asus-sandbox-yolo"
 tags = ["tag:sandbox-yolo"]

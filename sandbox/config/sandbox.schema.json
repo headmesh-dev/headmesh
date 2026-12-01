@@ -79,6 +79,12 @@
             "hostname": { "$ref": "#/$defs/hostname" },
             "tags": { "$ref": "#/$defs/tags" },
             "reach": { "type": "array", "items": { "$ref": "#/$defs/hostport" }, "uniqueItems": true },
+            "service_health": {
+              "type": "object",
+              "maxProperties": 32,
+              "propertyNames": { "$ref": "#/$defs/hostname" },
+              "additionalProperties": { "type": "string", "maxLength": 2048 }
+            },
             "rw": { "$ref": "#/$defs/pathlist" },
             "ro": { "$ref": "#/$defs/pathlist" }
           }
