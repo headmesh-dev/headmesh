@@ -60,12 +60,14 @@ and `sandbox:write`; they never confer `sandbox:admin`.
 
 Tell the user what finished and where to go next. Use **Authorization complete**
 when the browser has confirmed consent. Show **Connected to [sandbox name]** once
-the assistant has successfully reached that sandbox using the granted access.
+the assistant has called `sandbox_connection` and received the name from the
+sandbox itself. The read-only tool also returns the sandbox mode and the
+permissions available to the current connection.
 
 For a verified connection with read access, the confirmation can say:
 
-> **Connected to [sandbox name].** Switch back to your assistant and ask it to
-> list your project files.
+> **Connected to [sandbox name].** You can ask your assistant for the sandbox
+> status or to list your project files.
 
 Choose a first action that fits the permissions granted. Put any optional survey
 below the confirmation so the user can return to the assistant immediately.

@@ -152,7 +152,8 @@ func Instructions(d Data) string {
 		}
 	}
 	return fmt.Sprintf(`Headmesh agent sandbox %s. Active mode: %s.
-Shared by several agents. Call agents_register first (agent, task, repos), then work.
+Use sandbox_connection to confirm the sandbox name and your current permissions when connecting. Report the name it returns.
+This sandbox is shared. Call agents_register (agent, task, repos) before starting work.
 When another agent is active in the same repo: stick to your own files, commit small and often, run git_sync (pull --rebase) before git_push_safe, don't reformat files you aren't changing, and ask Aaryn instead of overwriting changes you didn't make. Work on main unless asked for a branch; never force-push.
 Use session_* (tmux) or process_start for anything that must outlive this connection; sandbox_status shows whether earlier sessions are running, exited or lost.
 Every response says if it was truncated and how to fetch the rest. Full guidelines: resource sandbox://guidelines.`, d.Hostname, mode)

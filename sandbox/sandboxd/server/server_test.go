@@ -177,7 +177,7 @@ var allTools = []string{
 	"git_push_safe", "git_status", "git_sync",
 	"net_check",
 	"process_list", "process_logs", "process_start", "process_stop",
-	"sandbox_status",
+	"sandbox_connection", "sandbox_status",
 	"session_create", "session_kill", "session_list", "session_read", "session_resize", "session_send",
 }
 
@@ -223,6 +223,25 @@ func TestToolsListBothProtocols(t *testing.T) {
 		if init := cs.InitializeResult(); init == nil || !strings.Contains(init.Instructions, "Active mode: Regular") {
 			t.Fatalf("%s instructions missing the mode: %+v", v, init)
 		}
+	}
+}
+
+func TestConnectionReportsTheSandboxAndCurrentPermissions(t *testing.T) {
+	f := newFixture(t)
+	for _, version := range []string{"2026-07-28", "2025-11-25"} {
+		t.Run(version, func(t *testing.T) {
+			read := f.connect(t, f.readToken, version)
+			out, res := call[ConnectionOut](t, read, "sandbox_connection", nil)
+			if res.IsError || out.Name != f.srv.cfg.Hostname(config.ModeRegular) ||
+				out.Mode != string(config.ModeRegular) || !slices.Equal(out.Scopes, []string{authn.ScopeRead}) {
+				t.Fatalf("read-only connection = %+v, %s", out, errText(res))
+			}
+		})
+	}
+	full := f.connect(t, f.fullToken, "2026-07-28")
+	out, res := call[ConnectionOut](t, full, "sandbox_connection", nil)
+	if res.IsError || !slices.Equal(out.Scopes, []string{authn.ScopeRead, authn.ScopeExec, authn.ScopeWrite}) {
+		t.Fatalf("read/exec/write connection = %+v, %s", out, errText(res))
 	}
 }
 

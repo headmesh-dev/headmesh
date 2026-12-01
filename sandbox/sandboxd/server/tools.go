@@ -23,6 +23,13 @@ import (
 
 // Tool inputs and outputs. Fields without omitempty are required.
 
+// ConnectionOut confirms the sandbox reached by this authenticated request.
+type ConnectionOut struct {
+	Name   string   `json:"name"`
+	Mode   string   `json:"mode"`
+	Scopes []string `json:"scopes"`
+}
+
 // StatusIn is the sandbox_status input.
 type StatusIn struct {
 	ProbeReach bool `json:"probe_reach,omitempty" jsonschema:"also probe every configured reach target (adds up to 15 s)"`
@@ -295,6 +302,28 @@ func (s *Server) repo(name string) (string, error) {
 
 func (s *Server) registerTools() {
 	read, exec, write := authn.ScopeRead, authn.ScopeExec, authn.ScopeWrite
+
+	mcp.AddTool(s.mcp, &mcp.Tool{
+		Name:        "sandbox_connection",
+		Title:       "Verify sandbox connection",
+		Description: "Confirm which sandbox this assistant reached and which permissions its current connection has. Use after signing in or when asked to verify the connection.",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Verify sandbox connection",
+			ReadOnlyHint:    true,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(false),
+		},
+	}, wrapTool(s, "sandbox_connection", read,
+		nil, func(_ context.Context, caller authn.Caller, _ EmptyIn) (ConnectionOut, error) {
+			scopes := make([]string, 0, len(authn.AllScopes))
+			for _, scope := range authn.AllScopes {
+				if caller.Has(scope) {
+					scopes = append(scopes, scope)
+				}
+			}
+			return ConnectionOut{Name: s.cfg.Hostname(s.opts.Mode), Mode: string(s.opts.Mode), Scopes: scopes}, nil
+		}))
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "sandbox_status",
