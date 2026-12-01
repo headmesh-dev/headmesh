@@ -61,18 +61,21 @@ ARG CLAUDE_CODE_VERSION=2.1.293
 ARG CLAUDE_CODE_SHA256=8968405e26db478af44eabc4635ab5ca557057b702a54460a59c13e1b253e978
 
 WORKDIR /tmp/fetch
+# Fetch a fresh signed redirect from GitHub for each build. The files are
+# still checked against the pinned hashes before they enter the image.
 RUN set -eux; \
+    fetch_release() { curl -fsSL --retry 3 --retry-all-errors -o "$1" "$2?build_nonce=$(date +%s%N)"; }; \
     mkdir -p /out/s6 /out/bin; \
     s6="https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}"; \
-    curl -fsSLo noarch.tar.xz   "${s6}/s6-overlay-noarch.tar.xz"; \
-    curl -fsSLo x86_64.tar.xz   "${s6}/s6-overlay-x86_64.tar.xz"; \
-    curl -fsSLo symlinks.tar.xz "${s6}/s6-overlay-symlinks-noarch.tar.xz"; \
+    fetch_release noarch.tar.xz   "${s6}/s6-overlay-noarch.tar.xz"; \
+    fetch_release x86_64.tar.xz   "${s6}/s6-overlay-x86_64.tar.xz"; \
+    fetch_release symlinks.tar.xz "${s6}/s6-overlay-symlinks-noarch.tar.xz"; \
     printf '%s  %s\n' \
       "${S6_OVERLAY_NOARCH_SHA256}" noarch.tar.xz \
       "${S6_OVERLAY_X86_64_SHA256}" x86_64.tar.xz \
       "${S6_OVERLAY_SYMLINKS_SHA256}" symlinks.tar.xz | sha256sum -c -; \
     for t in noarch x86_64 symlinks; do tar -C /out/s6 -Jxpf "${t}.tar.xz"; done; \
-    curl -fsSLo mise "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-x64"; \
+    fetch_release mise "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-x64"; \
     echo "${MISE_SHA256}  mise" | sha256sum -c -; \
     install -m 0755 mise /out/bin/mise; \
     curl -fsSLo claude "https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude"; \
