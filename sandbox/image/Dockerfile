@@ -139,7 +139,7 @@ COPY --from=tunnel-client /usr/bin/tunnel-client /usr/local/bin/tunnel-client
 # toolchains on PATH for every process, login shell or not.
 COPY image/rootfs/etc/mise/config.toml /etc/mise/config.toml
 # renovate: datasource=npm depName=npm
-ARG NPM_VERSION=12.2.1
+ARG NPM_VERSION=12.2.3
 # renovate: datasource=npm depName=@openai/codex
 ARG CODEX_VERSION=0.164.0
 RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
