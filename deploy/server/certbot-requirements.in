@@ -4,6 +4,6 @@
 # this exact command from the lock's header, and it only reads the --option=value form):
 #   uv pip compile deploy/server/certbot-requirements.in --generate-hashes --universal --python-version=3.12 \
 #     --output-file=deploy/server/certbot-requirements.txt
-certbot==5.9.0
-certbot-dns-cloudflare==5.9.0
-cloudflare==5.9.0
+certbot==5.10.0
+certbot-dns-cloudflare==5.10.0
+cloudflare==5.11.0
