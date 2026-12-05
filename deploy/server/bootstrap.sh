@@ -40,7 +40,7 @@ readonly HEADSCALE_ARM64_DEB_SHA256="9b81f14bd06486b2dc4b9eb3ef05e6df693cb6c0cbc
 # certbot from PyPI rather than Ubuntu's archive, whose DNS plugin needs the end-of-life cloudflare 2.x SDK. The
 # versions and hashes are in certbot-requirements.txt; bump CERTBOT_VERSION with it.
 # renovate: datasource=pypi depName=certbot
-readonly CERTBOT_VERSION="5.9.0"
+readonly CERTBOT_VERSION="5.10.0"
 readonly ACME_EMAIL="${HM_ACME_EMAIL:-}"
 TLS_CHANGED=0
 APT_UPDATED=0
