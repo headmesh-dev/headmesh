@@ -141,7 +141,7 @@ COPY image/rootfs/etc/mise/config.toml /etc/mise/config.toml
 # renovate: datasource=npm depName=npm
 ARG NPM_VERSION=12.2.1
 # renovate: datasource=npm depName=@openai/codex
-ARG CODEX_VERSION=0.164.0
+ARG CODEX_VERSION=0.174.0
 RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN \
     set -eux; \
     export MISE_DATA_DIR=/tmp/mise-data MISE_CACHE_DIR=/tmp/mise-cache MISE_YES=1; \
