@@ -65,7 +65,8 @@ func newFixtureWithMode(t *testing.T, mode config.Mode, serviceHealth string) *f
 	src = strings.ReplaceAll(src, `"/mnt/storage/projects/xcelsior",
   "/mnt/storage/projects/headmesh",`, `"`+project+`",`)
 	src = strings.ReplaceAll(src, `"aabiro/xcelsior" = "/mnt/storage/projects/xcelsior"
-"headmesh-dev/headmesh" = "/mnt/storage/projects/headmesh"`, `"acme/demo" = "`+project+`"`)
+"headmesh-dev/headmesh" = "/mnt/storage/projects/headmesh"`, `"acme/demo" = "`+project+`"
+"workspaces/build" = "`+project+`"`)
 	src = strings.ReplaceAll(src, `project = "/mnt/storage/projects/xcelsior"`, `project = "`+project+`"`)
 	src = strings.ReplaceAll(src, `rate_per_minute = 600`, `rate_per_minute = 1000`)
 	const serviceHealthTable = "[mode.regular.service_health]"
@@ -261,6 +262,23 @@ func TestExecSessionsFilesOverHTTP(t *testing.T) {
 		t.Fatalf("exec %+v %s", ex, errText(res))
 	}
 
+	ex, res = call[ExecOut](t, cs, "exec", map[string]any{"command": "pwd", "workspace": "build"})
+	if res.IsError || ex.ExitCode != 0 || strings.TrimSpace(ex.Stdout) != f.project {
+		t.Fatalf("workspace exec %+v %s", ex, errText(res))
+	}
+	_, res = call[ExecOut](t, cs, "exec", map[string]any{"command": "pwd", "cwd": f.project, "workspace": "build"})
+	if !res.IsError || !strings.Contains(errText(res), "specify either cwd or workspace") {
+		t.Fatalf("conflicting workspace and cwd: %s", errText(res))
+	}
+	_, res = call[ExecOut](t, cs, "exec", map[string]any{"command": "pwd", "workspace": "missing"})
+	if !res.IsError || !strings.Contains(errText(res), "not in [repos]") {
+		t.Fatalf("unknown workspace: %s", errText(res))
+	}
+	proc, res := call[map[string]any](t, cs, "process_start", map[string]any{"command": "pwd", "workspace": "build"})
+	if res.IsError || proc["cwd"] != f.project {
+		t.Fatalf("process_start in workspace: %v %s", proc, errText(res))
+	}
+
 	w, res := call[map[string]any](t, cs, "fs_write", map[string]any{"path": filepath.Join(f.project, "notes.md"), "content": "alpha\nbeta\n"})
 	if res.IsError || w["created"] != true {
 		t.Fatalf("fs_write %v %s", w, errText(res))
@@ -282,8 +300,8 @@ func TestExecSessionsFilesOverHTTP(t *testing.T) {
 		t.Fatalf("fs_search %v", sr)
 	}
 
-	sess, res := call[map[string]any](t, cs, "session_create", map[string]any{"name": "marker", "shell": []string{"bash", "--norc", "--noprofile"}, "cwd": f.project})
-	if res.IsError {
+	sess, res := call[map[string]any](t, cs, "session_create", map[string]any{"name": "marker", "shell": []string{"bash", "--norc", "--noprofile"}, "workspace": "build"})
+	if res.IsError || sess["cwd"] != f.project {
 		t.Fatalf("session_create %s", errText(res))
 	}
 	id := sess["id"].(string)

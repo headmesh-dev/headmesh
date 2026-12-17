@@ -166,6 +166,21 @@ headmesh-sandbox status        # tailnet Running, node asus-sandbox, dns-check o
 
 ### 4. Front doors
 
+To give an existing read-write mount a workspace name, add a mapping in
+`sandbox.toml`. The folder can be any directory under a configured read-write
+mount and does not need to be a Git checkout.
+
+```toml
+[repos]
+"workspaces/demo" = "/srv/projects/demo"
+```
+
+Add the folder to `[mode.regular].rw` first if it is outside the existing
+read-write mounts. Apply the configuration with `headmesh-sandbox up`.
+MCP callers can then pass `"workspace": "demo"` to `exec`, `process_start`, or
+`session_create`. Existing `cwd` paths still work. If two mapped workspaces
+share a short name, pass the full key, for example `workspaces/demo`.
+
 **MCP over the tailnet** (Claude Code, any MCP client):
 
 ```bash

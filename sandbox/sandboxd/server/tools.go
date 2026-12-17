@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/headmesh-dev/headmesh/sandbox/config"
 	"github.com/headmesh-dev/headmesh/sandbox/sandboxd/agents"
 	"github.com/headmesh-dev/headmesh/sandbox/sandboxd/artifacts"
 	"github.com/headmesh-dev/headmesh/sandbox/sandboxd/authn"
@@ -37,11 +39,12 @@ type StatusIn struct {
 
 // ExecIn is the exec input.
 type ExecIn struct {
-	Command  string            `json:"command" jsonschema:"command line, run as bash -lc in a new process group"`
-	CWD      string            `json:"cwd,omitempty" jsonschema:"working directory (default /home/agent)"`
-	Env      map[string]string `json:"env,omitempty" jsonschema:"extra environment variables"`
-	TimeoutS int               `json:"timeout_s,omitempty" jsonschema:"timeout in seconds: default 120, max 3600 (110 through the OpenAI tunnel); the whole process group is killed on timeout"`
-	Stdin    string            `json:"stdin,omitempty" jsonschema:"text fed to standard input"`
+	Command   string            `json:"command" jsonschema:"command line, run as bash -lc in a new process group"`
+	CWD       string            `json:"cwd,omitempty" jsonschema:"working directory (default /home/agent)"`
+	Workspace string            `json:"workspace,omitempty" jsonschema:"configured workspace name from [repos]; use instead of cwd"`
+	Env       map[string]string `json:"env,omitempty" jsonschema:"extra environment variables"`
+	TimeoutS  int               `json:"timeout_s,omitempty" jsonschema:"timeout in seconds: default 120, max 3600 (110 through the OpenAI tunnel); the whole process group is killed on timeout"`
+	Stdin     string            `json:"stdin,omitempty" jsonschema:"text fed to standard input"`
 }
 
 // ExecOut is the exec output.
@@ -53,12 +56,13 @@ type ExecOut struct {
 
 // SessionCreateIn is the session_create input.
 type SessionCreateIn struct {
-	Name  string            `json:"name,omitempty" jsonschema:"label shown in tmux and session_list"`
-	CWD   string            `json:"cwd,omitempty" jsonschema:"working directory (default /home/agent)"`
-	Shell []string          `json:"shell,omitempty" jsonschema:"argv to run (default [bash -l])"`
-	Env   map[string]string `json:"env,omitempty"`
-	Cols  int               `json:"cols,omitempty" jsonschema:"terminal width (default 200)"`
-	Rows  int               `json:"rows,omitempty" jsonschema:"terminal height (default 50)"`
+	Name      string            `json:"name,omitempty" jsonschema:"label shown in tmux and session_list"`
+	CWD       string            `json:"cwd,omitempty" jsonschema:"working directory (default /home/agent)"`
+	Workspace string            `json:"workspace,omitempty" jsonschema:"configured workspace name from [repos]; use instead of cwd"`
+	Shell     []string          `json:"shell,omitempty" jsonschema:"argv to run (default [bash -l])"`
+	Env       map[string]string `json:"env,omitempty"`
+	Cols      int               `json:"cols,omitempty" jsonschema:"terminal width (default 200)"`
+	Rows      int               `json:"rows,omitempty" jsonschema:"terminal height (default 50)"`
 }
 
 // SessionSendIn is the session_send input.
@@ -109,10 +113,11 @@ type SessionListOut struct {
 
 // ProcessStartIn is the process_start input.
 type ProcessStartIn struct {
-	Command string            `json:"command" jsonschema:"command line, run detached as bash -lc in its own session"`
-	CWD     string            `json:"cwd,omitempty"`
-	Name    string            `json:"name,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
+	Command   string            `json:"command" jsonschema:"command line, run detached as bash -lc in its own session"`
+	CWD       string            `json:"cwd,omitempty"`
+	Workspace string            `json:"workspace,omitempty" jsonschema:"configured workspace name from [repos]; use instead of cwd"`
+	Name      string            `json:"name,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
 }
 
 // ProcessListOut is the process_list output.
@@ -300,6 +305,28 @@ func (s *Server) repo(name string) (string, error) {
 	return p, nil
 }
 
+func (s *Server) workingDirectory(cwd, workspace string) (string, error) {
+	if workspace == "" {
+		return cwd, nil
+	}
+	if cwd != "" {
+		return "", fmt.Errorf("specify either cwd or workspace")
+	}
+	if filepath.IsAbs(workspace) {
+		return "", fmt.Errorf("workspace must be a configured name; pass a path as cwd")
+	}
+	dir, err := s.cfg.RepoPath(workspace)
+	if err != nil {
+		return "", err
+	}
+	for _, root := range s.cfg.ReadableRoots(s.opts.Mode) {
+		if config.IsWithin(root, dir) {
+			return dir, nil
+		}
+	}
+	return "", fmt.Errorf("workspace %q is not mounted in %s mode", workspace, s.opts.Mode)
+}
+
 func (s *Server) registerTools() {
 	read, exec, write := authn.ScopeRead, authn.ScopeExec, authn.ScopeWrite
 
@@ -356,8 +383,12 @@ func (s *Server) registerTools() {
 	}, wrapTool(s, "exec", exec,
 		func(in ExecIn) time.Duration { return time.Duration(max(in.TimeoutS, 0)+60) * time.Second },
 		func(ctx context.Context, c authn.Caller, in ExecIn) (ExecOut, error) {
+			dir, err := s.workingDirectory(in.CWD, in.Workspace)
+			if err != nil {
+				return ExecOut{}, err
+			}
 			t, note := s.execTimeout(c, in.TimeoutS)
-			res, err := s.exec.Run(ctx, execx.Request{Command: in.Command, CWD: in.CWD, Env: in.Env, Timeout: time.Duration(t) * time.Second, Stdin: in.Stdin, Client: c.Client})
+			res, err := s.exec.Run(ctx, execx.Request{Command: in.Command, CWD: dir, Env: in.Env, Timeout: time.Duration(t) * time.Second, Stdin: in.Stdin, Client: c.Client})
 			if err != nil && res.OutputRef == "" {
 				return ExecOut{}, err
 			}
@@ -378,7 +409,11 @@ func (s *Server) registerTools() {
 		},
 	}, wrapTool(s, "session_create", exec,
 		nil, func(ctx context.Context, c authn.Caller, in SessionCreateIn) (sessions.Info, error) {
-			return s.sessions.Create(ctx, sessions.CreateOpts{Name: in.Name, CWD: in.CWD, Shell: in.Shell, Env: in.Env, Cols: in.Cols, Rows: in.Rows, Client: c.Client})
+			dir, err := s.workingDirectory(in.CWD, in.Workspace)
+			if err != nil {
+				return sessions.Info{}, err
+			}
+			return s.sessions.Create(ctx, sessions.CreateOpts{Name: in.Name, CWD: dir, Shell: in.Shell, Env: in.Env, Cols: in.Cols, Rows: in.Rows, Client: c.Client})
 		}))
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
@@ -483,7 +518,11 @@ func (s *Server) registerTools() {
 		},
 	}, wrapTool(s, "process_start", exec,
 		nil, func(ctx context.Context, c authn.Caller, in ProcessStartIn) (procs.Info, error) {
-			return s.procs.Start(ctx, procs.StartOpts{Name: in.Name, Command: in.Command, CWD: in.CWD, Env: in.Env, Client: c.Client})
+			dir, err := s.workingDirectory(in.CWD, in.Workspace)
+			if err != nil {
+				return procs.Info{}, err
+			}
+			return s.procs.Start(ctx, procs.StartOpts{Name: in.Name, Command: in.Command, CWD: dir, Env: in.Env, Client: c.Client})
 		}))
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
