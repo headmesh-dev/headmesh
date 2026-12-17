@@ -189,7 +189,7 @@ A commit is refused when the lock's `agent_id` differs from the committer's
 ## Build
 
 The image's Go stage runs `go build -trimpath -ldflags="-s -w -buildid= -X main.version=$VERSION"`
-for `./cmd/headmesh-sandboxd` and `./cmd/headmesh-sandbox` with `golang:1.26.8`,
+for `./cmd/headmesh-sandboxd` and `./cmd/headmesh-sandbox` with `golang:1.26.12`,
 `CGO_ENABLED=0`, `GOWORK=off`, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`. Declare
 `var version = "dev"` in both `main` packages to get the version stamped.
 

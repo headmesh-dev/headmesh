@@ -109,7 +109,7 @@ fileContentTests:
     expectedContents: ['hooksPath = /etc/headmesh/git-hooks', 'rebase = true', 'autoSetupRemote = true']
   - name: mise pins
     path: /etc/mise/config.toml
-    expectedContents: ['node = "24.16.0"', 'python = "3.14.4"', 'uv = "0.12.24"', 'go = "1.26.8"']
+    expectedContents: ['node = "24.16.0"', 'python = "3.14.4"', 'uv = "0.12.24"', 'go = "1.26.12"']
   - name: claude-runner drains for up to 80 s
     path: /etc/s6-overlay/s6-rc.d/claude-runner/timeout-kill
     expectedContents: ['80000']

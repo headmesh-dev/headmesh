@@ -6,7 +6,7 @@
 ARG UBUNTU_IMAGE=ubuntu:26.04@sha256:19fcd1bf268f02b60aca3bd30bd8a6d9a11759a430e32921833e65f16d87348a
 ARG TAILSCALE_IMAGE=tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
 ARG TUNNEL_CLIENT_IMAGE=ghcr.io/openai/tunnel-client:0.0.18@sha256:486321616c197fed2d3fbe7d44f22433ce9a1e6c1ee434c0d6652868a5fda5c1
-ARG GO_IMAGE=golang:1.26.8@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348
+ARG GO_IMAGE=golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
 
 FROM ${TAILSCALE_IMAGE} AS tailscale
 FROM ${TUNNEL_CLIENT_IMAGE} AS tunnel-client
@@ -216,7 +216,7 @@ RUN set -eux; \
     HOME=/tmp codex --version | grep -qx 'codex-cli 0.164.0'; \
     node --version | grep -qx 'v24.16.0'; \
     npm --version | grep -qx '12.2.1'; \
-    go version | grep -q 'go1.26.8 '; \
+    go version | grep -q 'go1.26.12 '; \
     python3.14 --version | grep -qx 'Python 3.14.4'; \
     uv --version | grep -q '^uv 0.12.24'; \
     pnpm --version | grep -qx '10.34.9'; \
