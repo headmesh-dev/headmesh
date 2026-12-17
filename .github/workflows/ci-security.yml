@@ -87,8 +87,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: osv-scanner (Go modules and the pnpm lockfile)
-        # Go call analysis exceeded the standard runner's memory limit.
+      - name: OSV advisory scan of declared dependencies
+        # ci-go runs govulncheck in both modules. Avoid repeating the Go
+        # source analysis in this process, which exceeded runner memory.
         run: >-
-          docker run --rm -e GOMAXPROCS=2 -e GOMEMLIMIT=3GiB -v "$PWD:/src:ro"
-          "$OSV_SCANNER_IMAGE" scan source --recursive --config /src/.github/osv-scanner.toml /src
+          docker run --rm -v "$PWD:/src:ro" "$OSV_SCANNER_IMAGE" scan source
+          --recursive --no-call-analysis=go --config /src/.github/osv-scanner.toml /src

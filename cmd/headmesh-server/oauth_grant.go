@@ -52,7 +52,7 @@ func oauthGrant(ctx context.Context, args []string) error {
 	defer pool.Close()
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('headmesh.system','on',true)`); err != nil {
-			return err
+			return fmt.Errorf("enable operator grant transaction: %w", err)
 		}
 		var user string
 		if err := tx.QueryRow(ctx, `SELECT i.user_id::text FROM login_identities i JOIN users u ON u.id=i.user_id WHERE i.provider=$1 AND i.subject=$2 AND u.disabled_at IS NULL`, *provider, *subject).Scan(&user); err != nil {
@@ -60,16 +60,21 @@ func oauthGrant(ctx context.Context, args []string) error {
 		}
 		if *revoke {
 			result, err := tx.Exec(ctx, `UPDATE oauth_resource_grants SET revoked_at=now() WHERE user_id=$1::uuid AND resource=$2`, user, *resource)
-			if err == nil && result.RowsAffected() != 1 {
+			if err != nil {
+				return fmt.Errorf("revoke sandbox grant: %w", err)
+			}
+			if result.RowsAffected() != 1 {
 				return errors.New("resource grant does not exist")
 			}
-			return err
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO oauth_resources(resource,name) VALUES($1,$2) ON CONFLICT(resource) DO UPDATE SET name=excluded.name`, *resource, *name); err != nil {
-			return err
+			return fmt.Errorf("upsert sandbox OAuth resource: %w", err)
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO oauth_resource_grants(user_id,resource,scopes) VALUES($1::uuid,$2,$3) ON CONFLICT(user_id,resource) DO UPDATE SET scopes=excluded.scopes,revoked_at=NULL`, user, *resource, scopes)
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_resource_grants(user_id,resource,scopes) VALUES($1::uuid,$2,$3) ON CONFLICT(user_id,resource) DO UPDATE SET scopes=excluded.scopes,revoked_at=NULL`, user, *resource, scopes); err != nil {
+			return fmt.Errorf("upsert sandbox OAuth grant: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("OAuth resource grant: %w", err)

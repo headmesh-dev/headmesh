@@ -203,6 +203,9 @@ jobs:
           version: v2.15.0
           working-directory: sandbox
           args: --config ../.golangci.yml
+      - name: govulncheck (sandbox)
+        # renovate: datasource=go depName=golang.org/x/vuln
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
   integration:
     name: Integration (Postgres 18)
