@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -208,7 +209,7 @@ func (r *ClientResolver) Resolve(ctx context.Context, id string) (*ClientMetadat
 	}
 	data, err = json.Marshal(c)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode fetched client metadata: %w", err)
 	}
 	_, err = r.Pool.Exec(ctx, `INSERT INTO oauth_clients(id,metadata,expires_at) VALUES($1,$2,now()+interval '1 hour') ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,expires_at=excluded.expires_at`, id, data)
 	if err != nil {
@@ -231,7 +232,7 @@ func (r *ClientResolver) Register(ctx context.Context, c ClientMetadata) (*Clien
 	}
 	data, err := json.Marshal(c)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode registered client metadata: %w", err)
 	}
 	_, err = r.Pool.Exec(ctx, `INSERT INTO oauth_clients(id,metadata) VALUES($1,$2)`, c.ID, data)
 	if err != nil {

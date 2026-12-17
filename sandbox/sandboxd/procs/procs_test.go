@@ -82,11 +82,11 @@ func TestStopEscalates(t *testing.T) {
 	m, _ := newManager(t)
 	ctx := context.Background()
 	// The child ignores TERM; Stop must fall back to KILL.
-	in, err := m.Start(ctx, StartOpts{Name: "stubborn", Command: `trap "" TERM; while :; do sleep 0.05; done`})
+	in, err := m.Start(ctx, StartOpts{Name: "stubborn", Command: `trap "" TERM; echo ready; while :; do sleep 0.05; done`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, m, in.ID, func(i Info) bool { return i.State == StateRunning })
+	waitFor(t, m, in.ID, func(i Info) bool { return i.LogBytes > 0 })
 	got, err := m.Stop(ctx, in.ID, "TERM", 300*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
@@ -99,11 +99,11 @@ func TestStopEscalates(t *testing.T) {
 func TestStopGraceful(t *testing.T) {
 	m, _ := newManager(t)
 	ctx := context.Background()
-	in, err := m.Start(ctx, StartOpts{Command: "sleep 1000"})
+	in, err := m.Start(ctx, StartOpts{Command: "echo ready; exec sleep 1000"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, m, in.ID, func(i Info) bool { return i.State == StateRunning })
+	waitFor(t, m, in.ID, func(i Info) bool { return i.LogBytes > 0 })
 	got, err := m.Stop(ctx, in.ID, "", time.Second)
 	if err != nil {
 		t.Fatal(err)

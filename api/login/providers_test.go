@@ -41,9 +41,13 @@ func TestGitHubIdentityAndPKCE(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	p := &github{config: oauth2.Config{ClientID: "app", ClientSecret: "secret", RedirectURL: "https://headmesh.test/oauth/callback/github",
-		Endpoint: oauth2.Endpoint{AuthURL: server.URL + "/authorize", TokenURL: server.URL + "/token", AuthStyle: oauth2.AuthStyleInParams}},
-		client: server.Client(), apiBase: server.URL}
+	p := &github{
+		config: oauth2.Config{
+			ClientID: "app", ClientSecret: "secret", RedirectURL: "https://headmesh.test/oauth/callback/github",
+			Endpoint: oauth2.Endpoint{AuthURL: server.URL + "/authorize", TokenURL: server.URL + "/token", AuthStyle: oauth2.AuthStyleInParams},
+		},
+		client: server.Client(), apiBase: server.URL,
+	}
 	u, _ := url.Parse(p.AuthURL("browser-state", "pkce-verifier", "unused"))
 	if u.Query().Get("code_challenge_method") != "S256" || u.Query().Get("code_challenge") != oauth2.S256ChallengeFromVerifier("pkce-verifier") {
 		t.Fatal("authorization request is not bound to PKCE")

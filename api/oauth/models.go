@@ -19,8 +19,10 @@ import (
 
 const AccessLifetime = 15 * time.Minute
 
-var ResourceScopes = []string{"sandbox:read", "sandbox:exec", "sandbox:write"}
-var AllowedScopes = []string{"sandbox:read", "sandbox:exec", "sandbox:write", "offline_access", "openid", "profile", "email"}
+var (
+	ResourceScopes = []string{"sandbox:read", "sandbox:exec", "sandbox:write"}
+	AllowedScopes  = []string{"sandbox:read", "sandbox:exec", "sandbox:write", "offline_access", "openid", "profile", "email"}
+)
 
 func secret() (string, error) {
 	b := make([]byte, 32)
@@ -90,9 +92,11 @@ func (c *ClientMetadata) AuthMethod() oidc.AuthMethod         { return oidc.Auth
 func (c *ClientMetadata) ResponseTypes() []oidc.ResponseType {
 	return []oidc.ResponseType{oidc.ResponseTypeCode}
 }
+
 func (c *ClientMetadata) GrantTypes() []oidc.GrantType {
 	return []oidc.GrantType{oidc.GrantTypeCode, oidc.GrantTypeRefreshToken}
 }
+
 func (c *ClientMetadata) LoginURL(id string) string           { return "/oauth/consent?request=" + id }
 func (c *ClientMetadata) AccessTokenType() op.AccessTokenType { return op.AccessTokenTypeJWT }
 func (c *ClientMetadata) IDTokenLifetime() time.Duration      { return AccessLifetime }
@@ -100,9 +104,11 @@ func (c *ClientMetadata) DevMode() bool                       { return false }
 func (c *ClientMetadata) RestrictAdditionalIdTokenScopes() func([]string) []string {
 	return slices.Clone[[]string]
 }
+
 func (c *ClientMetadata) RestrictAdditionalAccessTokenScopes() func([]string) []string {
 	return slices.Clone[[]string]
 }
+
 func (c *ClientMetadata) IsScopeAllowed(scope string) bool {
 	return slices.Contains(ResourceScopes, scope)
 }

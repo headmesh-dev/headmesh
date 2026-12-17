@@ -62,14 +62,13 @@ func (s *Server) registerServiceHealthTool() {
 			}
 			result := serviceHealthResult{Service: in.Service, State: "unreachable"}
 			response, err := s.serviceHealthClient.Do(request)
-			if err != nil {
-				return result, nil
-			}
-			_ = response.Body.Close()
-			result.HTTPStatus = response.StatusCode
-			result.State = "not_ready"
-			if response.StatusCode >= 200 && response.StatusCode < 300 {
-				result.State = "ready"
+			if err == nil {
+				_ = response.Body.Close()
+				result.HTTPStatus = response.StatusCode
+				result.State = "not_ready"
+				if response.StatusCode >= 200 && response.StatusCode < 300 {
+					result.State = "ready"
+				}
 			}
 			return result, nil
 		}))

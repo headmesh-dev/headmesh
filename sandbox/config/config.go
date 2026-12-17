@@ -407,8 +407,10 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-var tailnetIPv4 = netip.MustParsePrefix("100.64.0.0/10")
-var tailnetIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+var (
+	tailnetIPv4 = netip.MustParsePrefix("100.64.0.0/10")
+	tailnetIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+)
 
 // IsTailnetAddress checks the default Tailscale address ranges.
 func IsTailnetAddress(address string) bool {

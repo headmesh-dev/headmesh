@@ -21,8 +21,10 @@ import (
 	"github.com/headmesh-dev/headmesh/api/login"
 )
 
-type requestKey struct{}
-type requestBinding struct{ Resource, ClientID string }
+type (
+	requestKey     struct{}
+	requestBinding struct{ Resource, ClientID string }
+)
 
 type Storage struct {
 	Pool    *pgxpool.Pool
@@ -46,10 +48,12 @@ func NewStorage(ctx context.Context, pool *pgxpool.Pool, issuer string, private 
 	}
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE oauth_signing_keys SET expires_at=least(expires_at,now()+interval '16 minutes') WHERE id<>$1`, id); err != nil {
-			return err
+			return fmt.Errorf("expire old OAuth signing keys: %w", err)
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO oauth_signing_keys(id,jwk,expires_at) VALUES($1,$2,now()+interval '365 days') ON CONFLICT(id) DO UPDATE SET expires_at=excluded.expires_at`, id, jwk)
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_signing_keys(id,jwk,expires_at) VALUES($1,$2,now()+interval '365 days') ON CONFLICT(id) DO UPDATE SET expires_at=excluded.expires_at`, id, jwk); err != nil {
+			return fmt.Errorf("upsert OAuth signing key: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("persist OAuth public key: %w", err)
@@ -60,13 +64,21 @@ func NewStorage(ctx context.Context, pool *pgxpool.Pool, issuer string, private 
 // userTx sets a transaction-local identity for resource-grant row isolation.
 // The identity must come from an authenticated browser session or stored grant,
 // never from a request's query parameters.
-func (s *Storage) userTx(ctx context.Context, user string, fn func(pgx.Tx) error) error {
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+func (s *Storage) userTx(ctx context.Context, user string, fn func(context.Context, pgx.Tx) error) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('headmesh.user_id',$1,true)`, user); err != nil {
-			return err
+			return fmt.Errorf("bind OAuth transaction user: %w", err)
 		}
-		return fn(tx)
+		return fn(ctx, tx)
 	})
+	var protocolError *oidc.Error
+	if errors.As(err, &protocolError) {
+		return protocolError
+	}
+	if err != nil {
+		return fmt.Errorf("OAuth user transaction: %w", err)
+	}
+	return nil
 }
 
 func grantScopes(ctx context.Context, tx pgx.Tx, user, resource string) ([]string, error) {
@@ -86,19 +98,25 @@ func browserSandboxGrant(ctx context.Context, tx pgx.Tx, user, resource string) 
 	var grant login.SandboxGrant
 	err := tx.QueryRow(ctx, activeSandboxGrants+` AND g.resource=$2`, user, resource).
 		Scan(&grant.Name, &grant.Resource, &grant.Scopes)
-	return grant, err
+	if err != nil {
+		return login.SandboxGrant{}, fmt.Errorf("load sandbox grant: %w", err)
+	}
+	return grant, nil
 }
 
 // BrowserSandboxGrants lists active grants within the authenticated user's RLS scope.
 func (s *Storage) BrowserSandboxGrants(ctx context.Context, user string) ([]login.SandboxGrant, error) {
 	var grants []login.SandboxGrant
-	err := s.userTx(ctx, user, func(tx pgx.Tx) error {
+	err := s.userTx(ctx, user, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, activeSandboxGrants+` ORDER BY r.name, g.resource`, user)
 		if err != nil {
-			return err
+			return fmt.Errorf("query sandbox grants: %w", err)
 		}
 		grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[login.SandboxGrant])
-		return err
+		if err != nil {
+			return fmt.Errorf("read sandbox grants: %w", err)
+		}
+		return nil
 	})
 	return grants, err
 }
@@ -122,7 +140,7 @@ func (s *Storage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, 
 	a := &AuthRequest{ID: id, Request: *req, Resource: binding.Resource}
 	data, err := json.Marshal(a)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode authorization request: %w", err)
 	}
 	_, err = s.Pool.Exec(ctx, `INSERT INTO oauth_requests(id,data,expires_at) VALUES($1,$2,now()+interval '10 minutes')`, id, data)
 	if err != nil {
@@ -167,37 +185,46 @@ func (s *Storage) SaveAuthCode(ctx context.Context, id, code string) error {
 	}
 	return nil
 }
+
 func (s *Storage) DeleteAuthRequest(ctx context.Context, id string) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM oauth_requests WHERE id=$1`, id)
-	return err
+	if _, err := s.Pool.Exec(ctx, `DELETE FROM oauth_requests WHERE id=$1`, id); err != nil {
+		return fmt.Errorf("delete authorization request: %w", err)
+	}
+	return nil
 }
 func (s *Storage) SigningKey(context.Context) (op.SigningKey, error) { return &s.key, nil }
 func (s *Storage) SignatureAlgorithms(context.Context) ([]jose.SignatureAlgorithm, error) {
 	return []jose.SignatureAlgorithm{jose.EdDSA}, nil
 }
+
 func (s *Storage) KeySet(ctx context.Context) ([]op.Key, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT jwk FROM oauth_signing_keys WHERE expires_at>now()`)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("query active signing keys: %w", err)
 	}
 	defer rows.Close()
 	var keys []op.Key
 	for rows.Next() {
 		var data []byte
 		if err := rows.Scan(&data); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read signing key: %w", err)
 		}
 		var jwk jose.JSONWebKey
 		if err := json.Unmarshal(data, &jwk); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decode signing key: %w", err)
 		}
 		keys = append(keys, publicKey{jwk: jwk})
 	}
-	return keys, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate signing keys: %w", err)
+	}
+	return keys, nil
 }
+
 func (s *Storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {
 	return s.Clients.Resolve(ctx, id)
 }
+
 func (s *Storage) AuthorizeClientIDSecret(context.Context, string, string) error {
 	return oidc.ErrInvalidClient().WithDescription("Only public clients with PKCE are supported")
 }
@@ -207,9 +234,11 @@ func (s *Storage) AuthorizeClientIDSecret(context.Context, string, string) error
 func (s *Storage) SetUserinfoFromScopes(context.Context, *oidc.UserInfo, string, string, []string) error {
 	return nil
 }
+
 func (s *Storage) SetUserinfoFromRequest(ctx context.Context, info *oidc.UserInfo, req op.IDTokenRequest, scopes []string) error {
 	return s.userinfo(ctx, info, req.GetSubject(), scopes)
 }
+
 func (s *Storage) userinfo(ctx context.Context, info *oidc.UserInfo, user string, scopes []string) error {
 	var name, email string
 	if err := s.Pool.QueryRow(ctx, `SELECT coalesce(name,''),email FROM users WHERE id=$1::uuid AND disabled_at IS NULL`, user).Scan(&name, &email); err != nil {
@@ -226,19 +255,29 @@ func (s *Storage) userinfo(ctx context.Context, info *oidc.UserInfo, user string
 	}
 	return nil
 }
+
 func (s *Storage) GetPrivateClaimsFromScopes(_ context.Context, _, _ string, scopes []string) (map[string]any, error) {
 	return map[string]any{"token_use": "access", "scope": strings.Join(scopes, " ")}, nil
 }
+
 func (s *Storage) GetPrivateClaimsFromRequest(ctx context.Context, req op.TokenRequest, _ []string) (map[string]any, error) {
 	return s.GetPrivateClaimsFromScopes(ctx, req.GetSubject(), "", req.GetScopes())
 }
+
 func (s *Storage) GetKeyByIDAndClientID(context.Context, string, string) (*jose.JSONWebKey, error) {
 	return nil, oidc.ErrUnauthorizedClient()
 }
+
 func (s *Storage) ValidateJWTProfileScopes(context.Context, string, []string) ([]string, error) {
 	return nil, oidc.ErrUnsupportedGrantType()
 }
-func (s *Storage) Health(ctx context.Context) error { return s.Pool.Ping(ctx) }
+
+func (s *Storage) Health(ctx context.Context) error {
+	if err := s.Pool.Ping(ctx); err != nil {
+		return fmt.Errorf("ping OAuth database: %w", err)
+	}
+	return nil
+}
 
 func (s *Storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo, id, subject, _ string) error {
 	token, err := s.accessByID(ctx, id)
@@ -247,6 +286,7 @@ func (s *Storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 	}
 	return s.userinfo(ctx, info, subject, token.Scopes)
 }
+
 func (s *Storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.IntrospectionResponse, id, subject, client string) error {
 	token, err := s.accessByID(ctx, id)
 	if err != nil || token.UserID != subject || token.ClientID != client {
@@ -277,7 +317,7 @@ func (s *Storage) accessByID(ctx context.Context, id string) (accessRecord, erro
 	if err != nil {
 		return accessRecord{}, oidc.ErrAccessDenied()
 	}
-	err = s.userTx(ctx, token.UserID, func(tx pgx.Tx) error {
+	err = s.userTx(ctx, token.UserID, func(ctx context.Context, tx pgx.Tx) error {
 		grants, err := grantScopes(ctx, tx, token.UserID, token.Resource)
 		if err != nil {
 			return err

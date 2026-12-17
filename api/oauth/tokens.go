@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -36,6 +37,7 @@ func (s *Storage) CreateAccessToken(ctx context.Context, req op.TokenRequest) (s
 	id, _, expires, err := s.issue(ctx, req, "", false)
 	return id, expires, err
 }
+
 func (s *Storage) CreateAccessAndRefreshTokens(ctx context.Context, req op.TokenRequest, current string) (string, string, time.Time, error) {
 	return s.issue(ctx, req, current, true)
 }
@@ -63,7 +65,7 @@ func (s *Storage) issue(ctx context.Context, req op.TokenRequest, current string
 	}
 	expires := time.Now().Add(AccessLifetime)
 	reused := false
-	err = s.userTx(ctx, request.UserID, func(tx pgx.Tx) error {
+	err = s.userTx(ctx, request.UserID, func(ctx context.Context, tx pgx.Tx) error {
 		grants, err := grantScopes(ctx, tx, request.UserID, request.Resource)
 		if err != nil {
 			return err
@@ -90,8 +92,10 @@ func (s *Storage) issue(ctx context.Context, req op.TokenRequest, current string
 				// Commit this revocation even though the caller receives an error.
 				// Returning an error from the transaction would roll it back.
 				reused = true
-				_, err = tx.Exec(ctx, `UPDATE oauth_families SET revoked_at=coalesce(revoked_at,now()) WHERE id=$1`, request.FamilyID)
-				return err
+				if _, err := tx.Exec(ctx, `UPDATE oauth_families SET revoked_at=coalesce(revoked_at,now()) WHERE id=$1`, request.FamilyID); err != nil {
+					return fmt.Errorf("revoke reused refresh token family: %w", err)
+				}
+				return nil
 			}
 			for _, scope := range request.Scopes {
 				if !slices.Contains(previous.Scopes, scope) {
@@ -99,7 +103,7 @@ func (s *Storage) issue(ctx context.Context, req op.TokenRequest, current string
 				}
 			}
 			if _, err = tx.Exec(ctx, `UPDATE oauth_refresh_tokens SET used_at=now() WHERE token_hash=$1`, hash(current)); err != nil {
-				return err
+				return fmt.Errorf("claim refresh token: %w", err)
 			}
 		} else if refresh {
 			request.FamilyID, err = secret()
@@ -107,20 +111,20 @@ func (s *Storage) issue(ctx context.Context, req op.TokenRequest, current string
 				return err
 			}
 			if _, err = tx.Exec(ctx, `INSERT INTO oauth_families(id,user_id,client_id,resource,expires_at) VALUES($1,$2::uuid,$3,$4,now()+interval '30 days')`, request.FamilyID, request.UserID, request.ClientID, request.Resource); err != nil {
-				return err
+				return fmt.Errorf("create refresh token family: %w", err)
 			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO oauth_access_tokens(id,user_id,client_id,resource,family_id,scopes,expires_at) VALUES($1,$2::uuid,$3,$4,NULLIF($5,''),$6,$7)`, id, request.UserID, request.ClientID, request.Resource, request.FamilyID, request.Scopes, expires)
-		if err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_access_tokens(id,user_id,client_id,resource,family_id,scopes,expires_at) VALUES($1,$2::uuid,$3,$4,NULLIF($5,''),$6,$7)`, id, request.UserID, request.ClientID, request.Resource, request.FamilyID, request.Scopes, expires); err != nil {
+			return fmt.Errorf("store access token: %w", err)
 		}
 		if refresh {
 			data, err := json.Marshal(request)
 			if err != nil {
-				return err
+				return fmt.Errorf("encode refresh token request: %w", err)
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO oauth_refresh_tokens(token_hash,family_id,data) VALUES($1,$2,$3)`, hash(next), request.FamilyID, data)
-			return err
+			if _, err := tx.Exec(ctx, `INSERT INTO oauth_refresh_tokens(token_hash,family_id,data) VALUES($1,$2,$3)`, hash(next), request.FamilyID, data); err != nil {
+				return fmt.Errorf("store refresh token: %w", err)
+			}
 		}
 		return nil
 	})
@@ -179,16 +183,18 @@ func (s *Storage) RevokeToken(ctx context.Context, token, _, client string) *oid
 	if strings.HasPrefix(token, "refresh:") {
 		digest, decodeErr := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(token, "refresh:"))
 		if decodeErr != nil || len(digest) != 32 {
-			return nil
+			return nil //nolint:nilerr // Revocation of an invalid token succeeds per RFC 7009 §2.2.
 		}
 		_, err = s.Pool.Exec(ctx, `UPDATE oauth_families SET revoked_at=coalesce(revoked_at,now()) WHERE client_id=$1 AND id IN (SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$2)`, client, digest)
 	} else {
 		err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `UPDATE oauth_families SET revoked_at=coalesce(revoked_at,now()) WHERE client_id=$1 AND id IN(SELECT family_id FROM oauth_access_tokens WHERE id=$2 AND client_id=$1)`, client, token); err != nil {
-				return err
+				return fmt.Errorf("revoke access token family: %w", err)
 			}
-			_, err := tx.Exec(ctx, `UPDATE oauth_access_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE id=$1 AND client_id=$2`, token, client)
-			return err
+			if _, err := tx.Exec(ctx, `UPDATE oauth_access_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE id=$1 AND client_id=$2`, token, client); err != nil {
+				return fmt.Errorf("revoke access token: %w", err)
+			}
+			return nil
 		})
 	}
 	if err != nil {
@@ -198,11 +204,17 @@ func (s *Storage) RevokeToken(ctx context.Context, token, _, client string) *oid
 }
 
 func (s *Storage) TerminateSession(ctx context.Context, user, client string) error {
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE oauth_families SET revoked_at=coalesce(revoked_at,now()) WHERE user_id=$1::uuid AND client_id=$2`, user, client); err != nil {
-			return err
+			return fmt.Errorf("revoke session refresh token families: %w", err)
 		}
-		_, err := tx.Exec(ctx, `UPDATE oauth_access_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE user_id=$1::uuid AND client_id=$2`, user, client)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE oauth_access_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE user_id=$1::uuid AND client_id=$2`, user, client); err != nil {
+			return fmt.Errorf("revoke session access tokens: %w", err)
+		}
+		return nil
 	})
+	if err != nil {
+		return fmt.Errorf("terminate OAuth session: %w", err)
+	}
+	return nil
 }

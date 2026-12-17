@@ -135,11 +135,11 @@ func TestInteractiveSession(t *testing.T) {
 func TestKillAndRemove(t *testing.T) {
 	m, _ := newManager(t)
 	ctx := context.Background()
-	in, err := m.Create(ctx, CreateOpts{Shell: []string{"sleep", "1000"}})
+	in, err := m.Create(ctx, CreateOpts{Shell: []string{"bash", "-c", "echo ready; exec sleep 1000"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, m, in.ID, StateRunning)
+	readUntil(t, m, in.ID, "ready")
 	got, err := m.Kill(ctx, in.ID, "TERM", false)
 	if err != nil {
 		t.Fatal(err)

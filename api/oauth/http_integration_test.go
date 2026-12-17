@@ -27,9 +27,11 @@ import (
 	"github.com/headmesh-dev/headmesh/db"
 )
 
-const testIssuer = "https://auth.headmesh.test"
-const testResource = "https://sandbox.headmesh.test/mcp"
-const testRedirect = "https://chatgpt.com/connector_platform/oauth/redirect"
+const (
+	testIssuer   = "https://auth.headmesh.test"
+	testResource = "https://sandbox.headmesh.test/mcp"
+	testRedirect = "https://chatgpt.com/connector_platform/oauth/redirect"
+)
 
 type testSystem struct {
 	h       *Handler
@@ -118,7 +120,7 @@ func (s *testSystem) request(method, path string, data url.Values, session strin
 	} else {
 		body = strings.NewReader(data.Encode())
 	}
-	r := httptest.NewRequest(method, testIssuer+path, body)
+	r := httptest.NewRequestWithContext(context.Background(), method, testIssuer+path, body)
 	if method == http.MethodPost {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -200,7 +202,7 @@ func (s *testSystem) tokens(t *testing.T) map[string]any {
 }
 
 func (s *testSystem) status(token string) int {
-	r := httptest.NewRequest("GET", testIssuer+"/oauth/token-status", nil)
+	r := httptest.NewRequestWithContext(context.Background(), "GET", testIssuer+"/oauth/token-status", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	s.http.ServeHTTP(w, r)
@@ -247,7 +249,7 @@ func TestMCPAuthorization(t *testing.T) {
 			{s.session, testResource, "Other private sandbox"},
 			{otherSession, "Other private sandbox", testResource},
 		} {
-			r := httptest.NewRequest(http.MethodGet, testIssuer+"/oauth/account", nil)
+			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, testIssuer+"/oauth/account", nil)
 			r.AddCookie(&http.Cookie{Name: login.SessionCookie, Value: tc.session})
 			w := httptest.NewRecorder()
 			account.ServeHTTP(w, r)
@@ -269,7 +271,7 @@ func TestMCPAuthorization(t *testing.T) {
 		if w := s.request("POST", "/oauth/consent", form, otherSession); w.Code != 403 {
 			t.Fatal("another browser/user could consent")
 		}
-		r := httptest.NewRequest("POST", testIssuer+"/oauth/consent", strings.NewReader(form.Encode()))
+		r := httptest.NewRequestWithContext(context.Background(), "POST", testIssuer+"/oauth/consent", strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", "https://evil.test")
 		r.AddCookie(&http.Cookie{Name: login.SessionCookie, Value: s.session})
@@ -297,7 +299,7 @@ func TestMCPAuthorization(t *testing.T) {
 	t.Run("DCR accepts public clients and rejects foreign redirects", func(t *testing.T) {
 		for _, redirect := range []string{testRedirect, "https://evil.test/callback"} {
 			body, _ := json.Marshal(ClientMetadata{Name: "Wire registered", Redirects: []string{redirect}, Auth: "none"})
-			r := httptest.NewRequest("POST", testIssuer+"/oauth/register", strings.NewReader(string(body)))
+			r := httptest.NewRequestWithContext(context.Background(), "POST", testIssuer+"/oauth/register", strings.NewReader(string(body)))
 			r.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			s.http.ServeHTTP(w, r)

@@ -169,7 +169,7 @@ func TestBrowserHTTPFlowAndCSRF(t *testing.T) {
 	s := testStore(t)
 	provider := testProvider{}
 	h := (&Handler{PublicURL: "https://headmesh.test", Store: s, Providers: []Provider{provider}}).HTTP()
-	begin := httptest.NewRequest(http.MethodPost, "https://headmesh.test/oauth/login/github", strings.NewReader("next=https%3A%2F%2Fevil.test"))
+	begin := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://headmesh.test/oauth/login/github", strings.NewReader("next=https%3A%2F%2Fevil.test"))
 	begin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	begin.Header.Set("Origin", "https://evil.test")
 	denied := httptest.NewRecorder()
@@ -177,7 +177,7 @@ func TestBrowserHTTPFlowAndCSRF(t *testing.T) {
 	if denied.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin sign-in got %d", denied.Code)
 	}
-	begin = httptest.NewRequest(http.MethodPost, "https://headmesh.test/oauth/login/github", strings.NewReader("next=https%3A%2F%2Fevil.test"))
+	begin = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://headmesh.test/oauth/login/github", strings.NewReader("next=https%3A%2F%2Fevil.test"))
 	begin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	begin.Header.Set("Origin", "https://headmesh.test")
 	response := httptest.NewRecorder()
@@ -191,7 +191,7 @@ func TestBrowserHTTPFlowAndCSRF(t *testing.T) {
 	if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" {
 		t.Fatal("login cookie is not protected")
 	}
-	callback := httptest.NewRequest(http.MethodGet, "https://headmesh.test/oauth/callback/github?code=one-use&state="+state, nil)
+	callback := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://headmesh.test/oauth/callback/github?code=one-use&state="+state, nil)
 	callback.AddCookie(cookies[0])
 	completed := httptest.NewRecorder()
 	h.ServeHTTP(completed, callback)
@@ -207,14 +207,14 @@ func TestBrowserHTTPFlowAndCSRF(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Visiting login with a current session must not restart federation.
-			loginReq := httptest.NewRequest(http.MethodGet, "https://headmesh.test/oauth/login", nil)
+			loginReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://headmesh.test/oauth/login", nil)
 			loginReq.AddCookie(cookie)
 			loginResp := httptest.NewRecorder()
 			h.ServeHTTP(loginResp, loginReq)
 			if loginResp.Code != http.StatusSeeOther || loginResp.Header().Get("Location") != "/oauth/account" {
 				t.Fatal("active session was shown sign-in again")
 			}
-			accountReq := httptest.NewRequest(http.MethodGet, "https://headmesh.test/oauth/account", nil)
+			accountReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://headmesh.test/oauth/account", nil)
 			accountReq.AddCookie(cookie)
 			accountResp := httptest.NewRecorder()
 			h.ServeHTTP(accountResp, accountReq)
@@ -236,6 +236,7 @@ func (testProvider) Name() string { return "github" }
 func (testProvider) AuthURL(state, verifier, nonce string) string {
 	return "https://provider.test/authorize?state=" + state
 }
+
 func (testProvider) Exchange(context.Context, string, string, string) (Identity, error) {
 	return Identity{Provider: "github", Subject: "http-user", Name: "owner", Email: "http@example.test", Verified: true}, nil
 }

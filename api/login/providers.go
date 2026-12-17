@@ -91,11 +91,11 @@ func (p *huggingface) Exchange(ctx context.Context, code, verifier, nonce string
 	ctx = context.WithValue(ctx, nonceKey{}, nonce)
 	tokens, err := rp.CodeExchange[*oidc.IDTokenClaims](ctx, code, p.rp, rp.WithCodeVerifier(verifier))
 	if err != nil {
-		return Identity{}, errors.New("Hugging Face token verification failed")
+		return Identity{}, errors.New("could not verify the Hugging Face token")
 	}
 	info, err := rp.Userinfo[*oidc.UserInfo](ctx, tokens.AccessToken, tokens.TokenType, tokens.IDTokenClaims.Subject, p.rp)
 	if err != nil || info == nil || info.Subject == "" || info.Email == "" || !bool(info.EmailVerified) {
-		return Identity{}, errors.New("Hugging Face requires a verified email and matching subject")
+		return Identity{}, errors.New("verified email and matching subject required by Hugging Face")
 	}
 	return Identity{Provider: p.Name(), Subject: info.Subject, Name: info.PreferredUsername, Email: strings.ToLower(info.Email), Verified: true}, nil
 }
@@ -127,12 +127,12 @@ func Providers(ctx context.Context, c Config) ([]Provider, error) {
 		out = append(out, &github{config: oauth2.Config{
 			ClientID: c.GitHubClientID, ClientSecret: c.GitHubSecret,
 			RedirectURL: base + "/oauth/callback/github", Scopes: []string{"read:user", "user:email"},
-			Endpoint: oauth2.Endpoint{AuthURL: "https://github.com/login/oauth/authorize", TokenURL: "https://github.com/login/oauth/access_token", AuthStyle: oauth2.AuthStyleInParams},
+			Endpoint: oauth2.Endpoint{AuthURL: "https://github.com/login/oauth/authorize", TokenURL: "https://github.com/login/oauth/access_token", AuthStyle: oauth2.AuthStyleInParams}, //nolint:gosec // Public endpoint URLs, with credentials supplied via config.
 		}, client: client, apiBase: "https://api.github.com"})
 	}
 	if c.HuggingFace {
 		if c.HFSecret != "" && c.HFClientID == "" {
-			return nil, errors.New("Hugging Face client secret needs its registered client ID")
+			return nil, errors.New("a registered client ID is required with a Hugging Face client secret")
 		}
 		if c.HFClientID == "" {
 			c.HFClientID = base + "/.well-known/oauth-cimd"
@@ -144,7 +144,7 @@ func Providers(ctx context.Context, c Config) ([]Provider, error) {
 				return nonce
 			})))
 		if err != nil {
-			return nil, errors.New("Hugging Face OIDC discovery failed")
+			return nil, errors.New("could not discover Hugging Face OIDC configuration")
 		}
 		if c.HFSecret == "" {
 			relyingParty.OAuthConfig().Endpoint.AuthStyle = oauth2.AuthStyleInParams
@@ -155,14 +155,14 @@ func Providers(ctx context.Context, c Config) ([]Provider, error) {
 }
 
 func providerJSON(ctx context.Context, client *http.Client, endpoint, token string, target any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil) //nolint:gosec // Only used with the configured GitHub API origin and fixed paths.
 	if err != nil {
 		return errors.New("invalid provider endpoint")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Headmesh-Login/1.0")
-	resp, err := client.Do(req)
+	resp, err := client.Do(req) //nolint:gosec // The provider client does not follow redirects.
 	if err != nil {
 		return errors.New("provider request failed")
 	}

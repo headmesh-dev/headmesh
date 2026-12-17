@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"mime"
 	"net/http"
@@ -50,7 +51,7 @@ func NewHandler(storage *Storage, sessions Sessions, cryptoKey [32]byte) (*Handl
 		op.WithAccessTokenVerifierOpts(op.WithSupportedAccessTokenSigningAlgorithms("EdDSA")),
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("initialize OAuth provider: %w", err)
 	}
 	return &Handler{Storage: storage, Sessions: sessions, provider: provider}, nil
 }
@@ -256,16 +257,16 @@ func (h *Handler) consent(w http.ResponseWriter, r *http.Request) {
 	var sandbox login.SandboxGrant
 	var csrf string
 	denied := false
-	err = h.Storage.userTx(r.Context(), user.ID, func(tx pgx.Tx) error {
+	err = h.Storage.userTx(r.Context(), user.ID, func(ctx context.Context, tx pgx.Tx) error {
 		var data, csrfHash, browserHash []byte
-		if err := tx.QueryRow(r.Context(), `SELECT data,csrf_hash,browser_hash FROM oauth_requests WHERE id=$1 AND expires_at>now() AND code_hash IS NULL FOR UPDATE`, id).Scan(&data, &csrfHash, &browserHash); err != nil {
-			return err
+		if err := tx.QueryRow(ctx, `SELECT data,csrf_hash,browser_hash FROM oauth_requests WHERE id=$1 AND expires_at>now() AND code_hash IS NULL FOR UPDATE`, id).Scan(&data, &csrfHash, &browserHash); err != nil {
+			return fmt.Errorf("load consent request: %w", err)
 		}
 		if err := json.Unmarshal(data, &auth); err != nil || auth.Done() {
 			return errors.New("authorization already completed")
 		}
 		var err error
-		sandbox, err = browserSandboxGrant(r.Context(), tx, user.ID, auth.Resource)
+		sandbox, err = browserSandboxGrant(ctx, tx, user.ID, auth.Resource)
 		if err != nil || !resourceScopeSubset(auth.GetScopes(), sandbox.Scopes) {
 			return errors.New("no sandbox grant for requested scopes")
 		}
@@ -276,8 +277,10 @@ func (h *Handler) consent(w http.ResponseWriter, r *http.Request) {
 			switch r.PostForm.Get("decision") {
 			case "deny":
 				denied = true
-				_, err = tx.Exec(r.Context(), `DELETE FROM oauth_requests WHERE id=$1`, id)
-				return err
+				if _, err := tx.Exec(ctx, `DELETE FROM oauth_requests WHERE id=$1`, id); err != nil {
+					return fmt.Errorf("delete denied consent request: %w", err)
+				}
+				return nil
 			case "allow":
 				auth.Consented = true
 			default:
@@ -293,10 +296,12 @@ func (h *Handler) consent(w http.ResponseWriter, r *http.Request) {
 		}
 		data, err = json.Marshal(auth)
 		if err != nil {
-			return err
+			return fmt.Errorf("encode consent request: %w", err)
 		}
-		_, err = tx.Exec(r.Context(), `UPDATE oauth_requests SET data=$2,csrf_hash=$3,browser_hash=$4 WHERE id=$1`, id, data, csrfHash, browserHash)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE oauth_requests SET data=$2,csrf_hash=$3,browser_hash=$4 WHERE id=$1`, id, data, csrfHash, browserHash); err != nil {
+			return fmt.Errorf("store consent request: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		http.Error(w, "This account cannot authorize that sandbox, or the request expired. Check your sandbox access and start again.", http.StatusForbidden)

@@ -26,7 +26,7 @@ func oauthGrant(ctx context.Context, args []string) error {
 	scopeList := flags.String("scopes", "sandbox:read", "comma-separated explicit sandbox scopes")
 	revoke := flags.Bool("revoke", false, "revoke this owner's resource access")
 	if err := flags.Parse(args); err != nil {
-		return err
+		return fmt.Errorf("parse OAuth grant options: %w", err)
 	}
 	u, err := url.Parse(*resource)
 	if !slices.Contains([]string{"github", "huggingface"}, *provider) || *subject == "" || err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || len(*resource) > 2048 {

@@ -48,6 +48,14 @@ type AuditEvent struct {
 	Hash       []byte
 }
 
+type BrowserSession struct {
+	TokenHash []byte
+	UserID    pgtype.UUID
+	ExpiresAt time.Time
+	CreatedAt time.Time
+	RevokedAt *time.Time
+}
+
 type Cell struct {
 	ID                   pgtype.UUID
 	Name                 string
@@ -163,12 +171,91 @@ type IdempotencyKey struct {
 	ExpiresAt      time.Time
 }
 
+type LoginFlow struct {
+	StateHash   []byte
+	BrowserHash []byte
+	Provider    string
+	Verifier    string
+	Nonce       string
+	ReturnPath  string
+	LinkUserID  pgtype.UUID
+	ExpiresAt   time.Time
+}
+
+type LoginIdentity struct {
+	Provider  string
+	Subject   string
+	UserID    pgtype.UUID
+	CreatedAt time.Time
+}
+
 type Membership struct {
 	OrgID     pgtype.UUID
 	UserID    pgtype.UUID
 	Role      string
 	ExpiresAt *time.Time
 	CreatedAt time.Time
+}
+
+type OauthAccessToken struct {
+	ID        string
+	UserID    pgtype.UUID
+	ClientID  string
+	Resource  string
+	FamilyID  *string
+	Scopes    []string
+	ExpiresAt time.Time
+	RevokedAt *time.Time
+}
+
+type OauthClient struct {
+	ID        string
+	Metadata  []byte
+	ExpiresAt *time.Time
+	CreatedAt time.Time
+}
+
+type OauthFamily struct {
+	ID        string
+	UserID    pgtype.UUID
+	ClientID  string
+	Resource  string
+	ExpiresAt time.Time
+	RevokedAt *time.Time
+}
+
+type OauthRefreshToken struct {
+	TokenHash []byte
+	FamilyID  string
+	Data      []byte
+	UsedAt    *time.Time
+}
+
+type OauthRequest struct {
+	ID          string
+	Data        []byte
+	CodeHash    []byte
+	CsrfHash    []byte
+	BrowserHash []byte
+	ExpiresAt   time.Time
+}
+
+type OauthResource struct {
+	Resource string
+	Name     string
+}
+
+type OauthResourceGrant struct {
+	UserID    pgtype.UUID
+	Resource  string
+	Scopes    []string
+	RevokedAt *time.Time
+}
+
+type OauthSigningKey struct {
+	ID        string
+	Jwk       []byte
+	ExpiresAt time.Time
 }
 
 type Org struct {

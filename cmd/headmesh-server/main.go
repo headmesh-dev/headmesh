@@ -284,7 +284,7 @@ func loginSecret(path string) (string, error) {
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
 		return "", errors.New("OAuth client secret file must be a private regular file (0600)")
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // Operator-configured credential file.
 	if err != nil {
 		return "", errors.New("OAuth client secret file could not be read")
 	}

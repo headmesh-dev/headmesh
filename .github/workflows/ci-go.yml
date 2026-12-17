@@ -218,7 +218,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test
-        run: CGO_ENABLED=1 go test -race -tags integration -count=1 ./internal/store/ ./api/
+        run: CGO_ENABLED=1 go test -race -tags integration -count=1 ./internal/store/ ./api/...
 
   e2e:
     name: Isolation on real Headscale + Tailscale

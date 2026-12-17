@@ -96,24 +96,26 @@ func (s *Store) Complete(ctx context.Context, identity Identity, linkUser, previ
 					identity.Email, identity.Name).Scan(&user.ID, &user.Name, &user.Email)
 			}
 			if err != nil {
-				return err
+				return fmt.Errorf("load account for login: %w", err)
 			}
 			if _, err = tx.Exec(ctx, `INSERT INTO login_identities(provider,subject,user_id) VALUES($1,$2,$3::uuid)`, identity.Provider, identity.Subject, user.ID); err != nil {
-				return err
+				return fmt.Errorf("link login identity: %w", err)
 			}
 		} else if err != nil {
-			return err
+			return fmt.Errorf("look up login identity: %w", err)
 		}
 		if linkUser != "" && user.ID != linkUser {
 			return ErrAccountLink
 		}
 		if previousSession != "" {
 			if _, err := tx.Exec(ctx, `UPDATE browser_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL`, digest(previousSession)); err != nil {
-				return err
+				return fmt.Errorf("revoke previous browser session: %w", err)
 			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO browser_sessions(token_hash,user_id,expires_at) VALUES($1,$2::uuid,now()+interval '12 hours')`, digest(token), user.ID)
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO browser_sessions(token_hash,user_id,expires_at) VALUES($1,$2::uuid,now()+interval '12 hours')`, digest(token), user.ID); err != nil {
+			return fmt.Errorf("create browser session: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		var pgerr *pgconn.PgError
@@ -157,7 +159,10 @@ func (s *Store) LinkedProviders(ctx context.Context, userID string) ([]string, e
 		}
 		providers = append(providers, provider)
 	}
-	return providers, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate linked identities: %w", err)
+	}
+	return providers, nil
 }
 
 func (s *Store) Logout(ctx context.Context, token string) error {

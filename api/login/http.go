@@ -74,7 +74,7 @@ func (h *Handler) provider(name string) Provider {
 func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
 	if token := cookieValue(r, SessionCookie); token != "" {
 		if _, err := h.Store.Session(r.Context(), token); err == nil {
-			http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
+			http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther) //nolint:gosec // safeNext permits only the local account or consent endpoint.
 			return
 		}
 	}
