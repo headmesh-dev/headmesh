@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - uses: bufbuild/buf-action@85aebf73123b5c15fd5528aaecbf9129cddf7fa7 # v1.6.0
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           setup_only: true
       - name: Install generators (pinned in mise.toml)
@@ -54,9 +54,9 @@ jobs:
           # renovate: datasource=go depName=google.golang.org/grpc/cmd/protoc-gen-go-grpc
           go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
           # renovate: datasource=go depName=connectrpc.com/connect/v2
-          go install connectrpc.com/connect/v2/cmd/protoc-gen-connect-go@v2.0.2
+          go install connectrpc.com/connect/v2/cmd/protoc-gen-connect-go@v2.2.0
           # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
-          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
       - name: Lint protobuf
         run: buf lint
       - name: Protobuf has no breaking changes
